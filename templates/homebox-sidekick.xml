@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>homebox-sidekick</Name>
+  <Repository>ghcr.io/tmh20447/homebox-sidekick:latest</Repository>
+  <Registry>https://github.com/tmh20447/homebox-sidekick/pkgs/container/homebox-sidekick</Registry>
+  <Project>https://github.com/tmh20447/homebox-sidekick</Project>
+  <Support>https://github.com/tmh20447/homebox-sidekick/issues</Support>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Overview>Add-on for HomeBox: reads receipts and Gmail orders with Claude, finds missing info, and sends warranty alerts through Home Assistant.</Overview>
+  <Category>Productivity:</Category>
+  <WebUI>http://[IP]:[PORT:8099]/</WebUI>
+  <Icon>https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/homebox.png</Icon>
+  <Config Name="Web page port" Target="8099" Default="8099" Mode="tcp" Description="" Type="Port" Display="always" Required="true" Mask="false">8099</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/cache/appdata/homebox-sidekick/data" Mode="rw" Description="Drafts waiting for review" Type="Path" Display="advanced" Required="true" Mask="false">/mnt/cache/appdata/homebox-sidekick/data</Config>
+  <Config Name="HomeBox API key" Target="HOMEBOX_API_KEY" Default="" Mode="" Description="HomeBox &gt; Profile &gt; API Keys &gt; create one." Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="App password" Target="APP_PASSWORD" Default="" Mode="" Description="Make one up. The page asks for it; the username can be anything." Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="Claude API key" Target="ANTHROPIC_API_KEY" Default="" Mode="" Description="From platform.claude.com. Reads receipts, order emails and labels. Billed separately from a Claude app plan." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="HomeBox address" Target="HOMEBOX_URL" Default="" Mode="" Description="Where HomeBox runs on your network, for example http://YOUR-SERVER-IP:3100" Type="Variable" Display="always" Required="true" Mask="false"></Config>
+  <Config Name="Gmail address" Target="GMAIL_USER" Default="" Mode="" Description="Optional. Leave blank to skip Gmail." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Gmail app password" Target="GMAIL_APP_PASSWORD" Default="" Mode="" Description="A Google app password (myaccount.google.com/apppasswords), not your normal password." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Gmail address 2" Target="GMAIL_USER_2" Default="" Mode="" Description="Optional second mailbox." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Gmail app password 2" Target="GMAIL_APP_PASSWORD_2" Default="" Mode="" Description="App password for the second mailbox, made by its owner." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Add emailed purchases automatically" Target="AUTO_ADD" Default="yes" Mode="" Description="yes saves them straight to HomeBox. no holds them for review." Type="Variable" Display="always" Required="false" Mask="false">yes</Config>
+  <Config Name="Home Assistant webhook" Target="HA_WEBHOOK_URL" Default="" Mode="" Description="Optional. Full webhook address for phone alerts." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Gmail search" Target="GMAIL_QUERY" Default="newer_than:14d (category:purchases OR subject:(receipt OR invoice OR &quot;order confirmation&quot; OR &quot;your order&quot;))" Mode="" Description="Any Gmail search. Only matching emails are read." Type="Variable" Display="advanced" Required="false" Mask="false">newer_than:14d (category:purchases OR subject:(receipt OR invoice OR &quot;order confirmation&quot; OR &quot;your order&quot;))</Config>
+  <Config Name="Gmail minimum price" Target="EMAIL_MIN_PRICE" Default="0" Mode="" Description="Skip emailed purchases below this price. 0 keeps everything." Type="Variable" Display="advanced" Required="false" Mask="false">0</Config>
+  <Config Name="Gmail check minutes" Target="GMAIL_CHECK_MINUTES" Default="60" Mode="" Description="How often to look for new orders." Type="Variable" Display="advanced" Required="false" Mask="false">60</Config>
+  <Config Name="Warranty alert days" Target="WARRANTY_DAYS" Default="30,7,1" Mode="" Description="Days before a warranty ends to send an alert." Type="Variable" Display="advanced" Required="false" Mask="false">30,7,1</Config>
+  <Config Name="Alert hour" Target="ALERT_HOUR" Default="9" Mode="" Description="Hour of day for warranty alerts, 0 to 23." Type="Variable" Display="advanced" Required="false" Mask="false">9</Config>
+  <Config Name="Claude model" Target="CLAUDE_MODEL" Default="claude-sonnet-5-6" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">claude-sonnet-5-6</Config>
+  <Config Name="Daily AI limit" Target="MAX_AI_CALLS_PER_DAY" Default="150" Mode="" Description="Stops reading for the day after this many." Type="Variable" Display="advanced" Required="false" Mask="false">150</Config>
+  <Config Name="HomeBox public address" Target="HOMEBOX_PUBLIC_URL" Default="" Mode="" Description="Used for Open in HomeBox links. Blank uses the HomeBox address." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+</Container>
