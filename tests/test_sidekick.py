@@ -186,6 +186,27 @@ def test_gmail_unnamed_ads_and_buying_again(c, box):
     assert sorted(x["purchasePrice"] for x in named("Milwaukee Impact")) == [119, 129]
 
 
+def test_gmail_matches_hand_entered_purchase(c, box):
+    """Items typed in by hand on the day they were bought, with tax in the price and slightly different names."""
+    mine = {n: homebox.create(n) for n in ("Acme Blue Enamel Camping Mug 12oz B7", "Acme Red Enamel Soup Bowl", "Acme Green Enamel Soup Bowl")}
+    for i in mine.values(): homebox.update(i, {"purchasePrice": 23.37, "purchaseDate": "2026-11-02", "purchaseFrom": "Example Shop"})
+    n = len(homebox.all_items())
+    STUB["reply"] = receipt(line("Acme Blue Enamel Camping Mug 12oz", 19.99), line("Acme Green Enamel Soup Bowl", 6.95), line("Acme Steel Kettle", 5), vendor="Example Shop", date="2026-11-03", order_number="E1")
+    box["me"].append(eml("<20@x>", "Order confirmed", "x")); assert check(c)["count"] == 3 and len(homebox.all_items()) == n + 1
+    for name, i in mine.items():
+        e = homebox.get(i); assert e["purchasePrice"] == 23.37 and len(e["attachments"]) == (0 if "Red" in name else 1)
+
+
+def test_gmail_without_a_price_waits(c, box):
+    n = len(homebox.all_items()); STUB["reply"] = receipt(line("Folding Chair", 0), order_number="N1"); box["me"].append(eml("<22@x>", "On its way", "x"))
+    assert check(c)["count"] == 1 and len(homebox.all_items()) == n and any("Folding Chair" in str(d) for d in c.get("/api/drafts").json())
+
+
+def test_pdf_goes_with_its_email(c, box):
+    STUB["reply"] = receipt(is_purchase=False); box["me"].append(eml("<21@x>", "Your refund from X", "Refund issued to your card", pdf=True)); assert check(c)["count"] == 0
+    blocks = STUB["claude"][0][1]["messages"][0]["content"]; assert blocks[0]["type"] == "document" and "Your refund from X" in blocks[1]["text"]
+
+
 def test_gmail_unverified_waits_and_failures(c, box, monkeypatch):
     n = len(homebox.all_items()); STUB["reply"] = receipt(line("Geek Squad Renewal", 399), order_number="S1"); box["me"].append(eml("<8@x>", "Invoice", "x", dmarc="fail"))
     assert check(c)["count"] == 1 and len(homebox.all_items()) == n and any("Geek" in str(d) for d in c.get("/api/drafts").json())

@@ -39,7 +39,7 @@ tickets, gift cards and downloads.
 Give each product a short, recognizable name, expanding store abbreviations when the meaning is clear.
 unit_price is the price of ONE unit after item discounts, before tax.
 is_purchase is true only for proof of a completed order or sale. It is false for ads, cart reminders, refunds,
-cancellations, and shipping or delivery notices that show no prices."""
+cancellations (even when the original invoice is attached), and shipping or delivery notices that show no prices."""
 LABEL_PROMPT = f"""Read this photo or document of one household item (rating plate, serial sticker, box, receipt).
 {RULES}"""
 
@@ -60,7 +60,7 @@ def prepare(data, mime):
     return out.getvalue(), "image/jpeg", ".jpg"
 
 
-def _ask(prompt, schema, data, mime):
+def _ask(prompt, schema, data, mime, around=""):
     if not config.ANTHROPIC_API_KEY:
         raise RuntimeError("ANTHROPIC_API_KEY is not set.")
     db.take_ai_call()
@@ -69,11 +69,14 @@ def _ask(prompt, schema, data, mime):
     else:
         block = {"type": "document" if mime == "application/pdf" else "image",
                  "source": {"type": "base64", "media_type": mime, "data": base64.b64encode(data).decode()}}
+    blocks = [block]
+    if around:
+        blocks.append({"type": "text", "text": "The file above was attached to this email:\n<email>\n" + around + "\n</email>"})
     try:
         r = httpx.post(f"{config.ANTHROPIC_URL}/v1/messages", timeout=180,
                        headers={"x-api-key": config.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01"},
                        json={"model": config.CLAUDE_MODEL, "max_tokens": 8000,
-                             "messages": [{"role": "user", "content": [block, {"type": "text", "text": prompt}]}],
+                             "messages": [{"role": "user", "content": [*blocks, {"type": "text", "text": prompt}]}],
                              "output_config": {"format": {"type": "json_schema", "schema": schema}}})
     except httpx.HTTPError as e:
         raise RuntimeError(f"Can't reach Claude ({type(e).__name__}).") from e
@@ -89,8 +92,8 @@ def _ask(prompt, schema, data, mime):
     return json.loads("".join(b.get("text", "") for b in d["content"] if b["type"] == "text"))
 
 
-def read_receipt(data, mime):
-    return _ask(RECEIPT_PROMPT, RECEIPT, data, mime)
+def read_receipt(data, mime, around=""):
+    return _ask(RECEIPT_PROMPT, RECEIPT, data, mime, around)
 
 
 def read_label(data, mime):

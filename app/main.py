@@ -72,11 +72,25 @@ def words(s):
     return {w for w in re.findall(r"[a-z0-9]+", s.lower()) if len(w) > 1 and w not in STOP}
 
 
-def best_match(it, items, strict=False):
+def same_purchase(it, x, vendor, day):
+    """True when an item was already entered by hand for this very purchase: same store, within a few days, similar name."""
+    try:
+        gap = abs((date.fromisoformat(x["purchaseDate"][:10]) - date.fromisoformat(day)).days)
+    except ValueError:
+        return False
+    a, b, v = words(it["name"]), words(x["name"]), words(vendor)
+    return gap <= 4 and bool(v & words(x["purchaseFrom"])) and len(a & b) / max(1, len(a | b)) >= 0.6
+
+
+def best_match(it, items, strict=False, vendor="", day=""):
     """An existing item this line probably refers to, or ''. strict is for saving without a person checking:
-    same model or same name, and nothing recorded about that item's purchase yet."""
+    the same purchase entered by hand, or the same model or name with no purchase recorded yet."""
     if strict:
-        items = [x for x in items if "receipt" in x["missing"] and not x["purchaseDate"]]
+        items = [x for x in items if "receipt" in x["missing"]]
+        for x in items:
+            if same_purchase(it, x, vendor, day):
+                return x["id"]
+        items = [x for x in items if not x["purchaseDate"]]
     model = it.get("model", "").lower().replace("-", "")
     if len(model) > 3:
         for x in items:
@@ -150,7 +164,7 @@ def read_draft(did, genuine=False):
     Returns 'added', 'review', 'skipped' or 'error'."""
     r = draft(did)
     try:
-        d = ai.read_receipt(file_of(r), r["mime"])
+        d = ai.read_receipt(file_of(r), r["mime"], db.kv_get(f"mail:{did}", ""))
         from_mail = r["source"] == "gmail"
         usd = d["currency"].strip().upper() in ("", "USD", "$", "US$")
         auto = from_mail and config.AUTO_ADD and genuine and usd
@@ -172,9 +186,8 @@ def read_draft(did, genuine=False):
                 continue
             if from_mail and (price < config.EMAIL_MIN_PRICE or not first_time(d, " ".join(sorted(words(it["name"]))))):
                 continue
-            target = best_match(it, inv, strict=auto)
-            if target and target in [o["target"] for o in out]:
-                target = ""
+            used = [o["target"] for o in out]
+            target = best_match(it, [x for x in inv if x["id"] not in used], auto, d["vendor"], clean_date(d["date"]))
             out.append({"name": it["name"][:255], "manufacturer": it["manufacturer"], "modelNumber": it["model"],
                         "serialNumber": it["serial"], "quantity": max(1, round(it["quantity"] or 1)),
                         "purchasePrice": price, "warrantyExpires": clean_date(it["warranty_expires"]),
@@ -193,6 +206,7 @@ def read_draft(did, genuine=False):
             return "skipped"
         data = {"vendor": d["vendor"], "date": clean_date(d["date"]), "order": d["order_number"],
                 "currency": d["currency"], "location": "", "items": out}
+        auto = auto and all(i["purchasePrice"] > 0 for i in out)
         set_draft(did, status="saving" if auto else "pending", error="", data=json.dumps(data))
         if auto:
             save_draft(did, data, auto=True)
@@ -307,6 +321,8 @@ def check_box(user, password, added):
             raise RuntimeError("daily AI limit reached, the rest will be read tomorrow.")
         data, mime, ext = (m["pdf"], "application/pdf", ".pdf") if m["pdf"] else (m["text"].encode(), "text/plain", ".txt")
         did = new_draft("gmail", m["subject"], data, mime, ext, m["subject"])
+        if m["pdf"]:  # the email around a PDF says whether it is a purchase, a refund or a reminder
+            db.kv_set(f"mail:{did}", m["text"][:20000])
         result = read_draft(did, m["genuine"])
         r = draft(did)
         if result == "error" and r["data"] == "{}":  # never read: likely a key or network problem, so try again later
