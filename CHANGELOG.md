@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.0]
+- Emailed groceries, subscriptions and other receipts that aren't belongings go to a separate HomeBox collection named `Receipts`, sorted into Groceries, Subscriptions and Other, so they no longer count toward your inventory's value. Without that collection, nothing changes.
+- Setup has a **Move old receipts** button that copies earlier ones there and archives the originals.
+
 ## [1.0.1]
 - Emailed purchases now match items you already typed in for the same purchase, instead of adding a second copy.
 - Refund emails with the original invoice attached are no longer added as purchases.

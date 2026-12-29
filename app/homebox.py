@@ -1,11 +1,14 @@
 """HomeBox API client (tested against v0.27.1). Never deletes anything."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 import httpx
 
 from . import config
 
 _client = httpx.Client(timeout=40)
+_collection = ContextVar("collection", default="")  # blank is the API key owner's main collection
 
 # Everything EntityUpdate accepts. PUT replaces the whole item, so every field is sent back.
 KEEP = ("archived assetId description fields id insured lifetimeWarranty manufacturer modelNumber name notes "
@@ -13,12 +16,41 @@ KEEP = ("archived assetId description fields id insured lifetimeWarranty manufac
         "soldPrice soldTo syncChildEntityLocations warrantyDetails warrantyExpires").split()
 
 
+@contextmanager
+def collection(cid):
+    """Everything inside the block happens in this collection."""
+    token = _collection.set(cid)
+    try:
+        yield
+    finally:
+        _collection.reset(token)
+
+
+def collection_id(name):
+    """The id of a collection this key can use, or '' when there is none by that name."""
+    if not name:
+        return ""
+    return next((g["id"] for g in call("GET", "/groups/all").json() if g["name"].lower() == name.lower()), "")
+
+
+def location_id(name):
+    """A top-level location by name, created if it isn't there."""
+    for x in locations():
+        if x["name"].lower() == name.lower():
+            return x["id"]
+    types = [t for t in call("GET", "/entity-types").json() if t.get("isLocation")]
+    if not types:
+        raise RuntimeError("HomeBox has no location type.")
+    return call("POST", "/entities", json={"name": name, "quantity": 1, "entityTypeId": types[0]["id"]}).json()["id"]
+
+
 def call(method, path, **kw):
     if not (config.HOMEBOX_URL and config.HOMEBOX_API_KEY):
         raise RuntimeError("HOMEBOX_URL and HOMEBOX_API_KEY are not set.")
     try:
         r = _client.request(method, f"{config.HOMEBOX_URL}/api/v1{path}",
-                            headers={"Authorization": f"Bearer {config.HOMEBOX_API_KEY}"}, **kw)
+                            headers={"Authorization": f"Bearer {config.HOMEBOX_API_KEY}"}
+                            | ({"X-Tenant": _collection.get()} if _collection.get() else {}), **kw)
     except httpx.HTTPError as e:
         raise RuntimeError(f"Can't reach HomeBox ({type(e).__name__}).") from e
     if r.status_code in (401, 403):
@@ -111,6 +143,10 @@ def update(eid, changes, overwrite=False, tag=""):
     if changed:
         call("PUT", f"/entities/{eid}", json=body)
     return changed
+
+
+def download(eid, aid):
+    return call("GET", f"/entities/{eid}/attachments/{aid}").content
 
 
 def attach(eid, data, filename, mime, kind, primary=False):

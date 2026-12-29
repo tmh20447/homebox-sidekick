@@ -46,7 +46,7 @@ async function review() {
     h("p", { className: "dim" }, "Claude fills in the details. Nothing is saved to HomeBox until you approve it."),
     h("div", { className: "row" }, picker("Take a photo", { accept: "image/*", capture: "environment" }, send, "go"), picker("Choose files", { accept: FILES, multiple: true }, send))), list, auto);
   const rec = await api("/api/recent"); if (!hbUrl) hbUrl = (await api("/api/status")).homebox_url;
-  if (rec.length) auto.append(h("div", { className: "card" }, h("h2", {}, "Added from Gmail"), rec.map(r => h("p", {}, h("a", { href: `${hbUrl}/item/${r.id}`, target: "_blank", rel: "noopener", style: "color:inherit" }, r.name), h("span", { className: "dim" }, ` ${money(r.price)} · ${r.vendor} · ${r.date}`)))));
+  if (rec.length) auto.append(h("div", { className: "card" }, h("h2", {}, "Added from Gmail"), rec.map(r => h("p", {}, h("a", { href: `${hbUrl}/item/${r.id}`, target: "_blank", rel: "noopener", style: "color:inherit" }, r.name), h("span", { className: "dim" }, ` ${money(r.price)} · ${r.vendor} · ${r.date}${r.receipt ? " · Receipts, " + r.receipt : ""}`)))));
   async function refresh() {
     clearTimeout(poll);
     const ds = await api("/api/drafts"); if (tab !== "review") return;
@@ -89,7 +89,7 @@ function card(d, refresh) {
       field("Price each", inp("purchasePrice", { type: "number", step: "0.01", min: "0" })), field("Quantity", inp("quantity", { type: "number", min: "1", step: "1" })),
       field("Brand", inp("manufacturer")), field("Model", inp("modelNumber")), field("Serial", inp("serialNumber")), field("Warranty ends", inp("warrantyExpires", { type: "date" })));
     sync(); inc.onchange = () => g.hidden = !inc.checked; g.hidden = !inc.checked;
-    c.append(h("div", { className: "line" }, h("label", { className: "check" }, inc, h("b", {}, it.name || "Item")), it.saved ? h("p", { className: "dim" }, "Partly saved already; it won't be duplicated.") : null, g));
+    c.append(h("div", { className: "line" }, h("label", { className: "check" }, inc, h("b", {}, it.name || "Item")), it.receipt ? h("p", { className: "dim" }, `Goes under ${it.receipt} in your receipts collection, if HomeBox has one.`) : null, it.saved ? h("p", { className: "dim" }, "Partly saved already; it won't be duplicated.") : null, g));
     return () => ({ ...it, ...Object.fromEntries(Object.entries(i).map(([k, e]) => [k, e.value])), include: inc.checked, target: tgt.value, overwrite: over.checked });
   });
   c.append(h("div", { className: "row" }, x.items.length ? h("button", { className: "go", textContent: "Save to HomeBox", onclick: e => busy(e.target, async () => {
@@ -129,13 +129,14 @@ function edit(c, i) {
 /* ---- setup ---- */
 async function setup() {
   const s = await api("/api/status"); if (tab !== "setup") return;
-  const job = n => { const j = s.jobs[n]; return j ? h("p", { className: j.error ? "bad" : "dim" }, `Last run ${j.at.slice(0, 16).replace("T", " ")}: ` + (j.error || `${j.count} ${n === "gmail" ? "found" : "sent"}`)) : h("p", { className: "dim" }, "Hasn't run yet."); };
+  const job = n => { const j = s.jobs[n]; return j ? h("p", { className: j.error ? "bad" : "dim" }, `Last run ${j.at.slice(0, 16).replace("T", " ")}: ` + (j.error || `${j.count} ${{ gmail: "found", move: "moved" }[n] || "sent"}`)) : h("p", { className: "dim" }, "Hasn't run yet."); };
   const run = (n, t, ok) => h("button", { textContent: t, onclick: e => busy(e.target, async () => { const r = await api("/api/run/" + n, {}); say(r.error || ok(r.count)); if (n !== "test-alert") await setup(); }) });
   const box = (t, on, ...k) => h("div", { className: "card" }, h("h2", {}, t), h("p", { className: on ? "" : "bad" }, on ? "On" : "Not set up"), ...k);
-  main.replaceChildren(
+  main.replaceChildren(...[
     h("div", { className: "card" }, h("h2", {}, "HomeBox"), h("p", { className: s.homebox.ok ? "" : "bad" }, s.homebox.text), s.password ? null : h("p", { className: "bad" }, "No APP_PASSWORD is set, so anyone on your network can use this page.")),
     box("Claude", s.claude, h("p", { className: "dim" }, `${s.model} · ${s.ai_used} of ${s.ai_limit} reads used today`)),
     box("Gmail", s.gmail.length > 0, s.gmail.map(a => h("p", {}, a)), h("p", {}, s.auto ? "Purchases are added to HomeBox automatically, tagged Auto-added." : "Purchases wait for your review."), h("p", { className: "dim" }, `Search: ${s.gmail_query} · every ${s.gmail_minutes} minutes · ${s.min_price ? "from " + money(s.min_price) + " up" : "any price"}`), job("gmail"), s.gmail.length ? run("gmail", "Check Gmail now", n => n ? `${n} found.` : "No new purchases.") : null),
-    box("Warranty alerts", s.alerts, h("p", { className: "dim" }, `${s.warranty_days.join(", ")} days before a warranty ends, daily after ${s.alert_hour}:00`), job("warranty"), s.alerts ? h("div", { className: "row" }, run("warranty", "Check now", n => n ? `${n} sent.` : "Nothing is ending soon."), run("test-alert", "Send a test", () => "Sent.")) : null));
+    s.receipts ? box("Receipts collection", true, h("p", {}, `Groceries, subscriptions and other receipts from Gmail go to ${s.receipts}, and don't count toward your inventory's value.`), h("p", { className: "dim" }, "Moving old ones copies them there and archives the originals. Nothing is deleted."), job("move"), run("move", "Move old receipts", () => "Moving them now. This can take a minute.")) : null,
+    box("Warranty alerts", s.alerts, h("p", { className: "dim" }, `${s.warranty_days.join(", ")} days before a warranty ends, daily after ${s.alert_hour}:00`), job("warranty"), s.alerts ? h("div", { className: "row" }, run("warranty", "Check now", n => n ? `${n} sent.` : "Nothing is ending soon."), run("test-alert", "Send a test", () => "Sent.")) : null)].filter(Boolean));
 }
 show("review");

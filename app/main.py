@@ -191,7 +191,7 @@ def read_draft(did, genuine=False):
             out.append({"name": it["name"][:255], "manufacturer": it["manufacturer"], "modelNumber": it["model"],
                         "serialNumber": it["serial"], "quantity": max(1, round(it["quantity"] or 1)),
                         "purchasePrice": price, "warrantyExpires": clean_date(it["warranty_expires"]),
-                        "warrantyDetails": it["warranty_details"], "target": target, "notes": "",
+                        "warrantyDetails": it["warranty_details"], "target": target, "notes": "", "receipt": "",
                         "include": True, "saved": ""})
         # Groceries, services and unnamed orders become one entry per receipt, not dozens of items.
         cost = round(sum(p for _, p in rest) or (0 if d["items"] else max(0.0, d["total"])), 2)
@@ -199,7 +199,7 @@ def read_draft(did, genuine=False):
             out.append({"name": f"{d['vendor'] or 'Store'} purchase {clean_date(d['date'])}".strip()[:255],
                         "manufacturer": "", "modelNumber": "", "serialNumber": "", "quantity": 1,
                         "purchasePrice": cost, "warrantyExpires": "", "warrantyDetails": "", "target": "",
-                        "notes": ", ".join(n for n, _ in rest)[:900], "include": True, "saved": ""})
+                        "notes": ", ".join(n for n, _ in rest)[:900], "receipt": d["category"].title(), "include": True, "saved": ""})
         if from_mail and not out:
             drop_file(r)
             set_draft(did, status="skipped")
@@ -225,24 +225,85 @@ def save_draft(did, d, auto=False):
     """Writes a draft. Each finished line is recorded, so a retry never makes duplicates."""
     r = draft(did)
     data = file_of(r)
+    todo = [it for it in d["items"] if it["include"] and it.get("saved") != "done"]
+    receipts = homebox.collection_id(config.RECEIPTS_COLLECTION) if any(it.get("receipt") and not it["target"] for it in todo) else ""
+    for it in todo:
+        # Groceries, subscriptions and the like go to their own collection, out of the inventory's total value.
+        away = receipts if it.get("receipt") and not it["target"] else ""
+        with homebox.collection(away):
+            save_line(did, d, it, homebox.location_id(it["receipt"]) if away else d["location"], data, r, auto)
+
+
+def save_line(did, d, it, location, data, r, auto):
     tag = homebox.tag_id("Auto-added") if auto else ""
-    for it in d["items"]:
-        if not it["include"] or it.get("saved") == "done":
-            continue
-        eid = it["target"] or it.get("saved")
-        fresh = not it["target"]
-        if not eid:
-            eid = homebox.create(it["name"], d["location"], it["quantity"])
-            it["saved"] = eid
-            set_draft(did, data=json.dumps(d))
-        notes = "\n".join(x for x in (f"Order {d['order']}" if d["order"] else "", it.get("notes", "")) if x)
-        homebox.update(eid, {k: it[k] for k in ("manufacturer", "modelNumber", "serialNumber", "purchasePrice",
-                                                "warrantyExpires", "warrantyDetails")}
-                       | {"purchaseFrom": d["vendor"], "purchaseDate": d["date"], "notes": notes if fresh else ""},
-                       overwrite=fresh or it.get("overwrite", False), tag=tag)
-        homebox.attach(eid, data, r["filename"], r["mime"], "receipt")
-        it["saved"], it["id"] = "done", eid
+    eid = it["target"] or it.get("saved")
+    fresh = not it["target"]
+    if not eid:
+        eid = homebox.create(it["name"], location, it["quantity"])
+        it["saved"] = eid
         set_draft(did, data=json.dumps(d))
+    notes = "\n".join(x for x in (f"Order {d['order']}" if d["order"] else "", it.get("notes", "")) if x)
+    homebox.update(eid, {k: it[k] for k in ("manufacturer", "modelNumber", "serialNumber", "purchasePrice",
+                                            "warrantyExpires", "warrantyDetails")}
+                   | {"purchaseFrom": d["vendor"], "purchaseDate": d["date"], "notes": notes if fresh else ""},
+                   overwrite=fresh or it.get("overwrite", False), tag=tag)
+    homebox.attach(eid, data, r["filename"], r["mime"], "receipt")
+    it["saved"], it["id"] = "done", eid
+    set_draft(did, data=json.dumps(d))
+
+
+OLD_RECEIPT = re.compile(r" purchase( \d{4}-\d\d-\d\d)?$")
+
+
+GROCERS = re.compile(r"walmart|sam's club|costco|food lion|food city|kroger|aldi|publix|instacart|trader joe|whole foods|"
+                     r"ingles|piggly|safeway|target|dollar general|dollar tree", re.I)
+RENEWS = re.compile(r"apple|google|netflix|hulu|disney\+|spotify|telephone|wireless|internet|verizon|at&t|t-mobile|"
+                    r"comcast|xfinity|meshy|openai|anthropic|github|cloudflare|adobe|canva|microsoft|patreon", re.I)
+
+
+def category(name):
+    """For receipts saved before Claude was asked for a category. Goes by store name, so it costs nothing."""
+    return "Groceries" if GROCERS.search(name) else "Subscriptions" if RENEWS.search(name) else "Other"
+
+
+def move_receipts():
+    """Moves receipts saved before the receipts collection existed: copies each one there, then archives the original.
+    Nothing is deleted, and archived items don't count toward the total value."""
+    cid = homebox.collection_id(config.RECEIPTS_COLLECTION)
+    if not cid:
+        raise RuntimeError(f"HomeBox has no collection named {config.RECEIPTS_COLLECTION}.")
+    with db.conn() as c:
+        waiting = c.execute("SELECT * FROM drafts WHERE status='pending' AND source='gmail'").fetchall()
+    for r in waiting:
+        d = json.loads(r["data"])
+        old = [i for i in d["items"] if "receipt" not in i and OLD_RECEIPT.search(i["name"])]
+        if old:
+            kind = category(old[0]["name"])
+            for i in old:
+                i["receipt"] = kind
+            set_draft(r["id"], data=json.dumps(d))
+    moved = 0
+    for e in homebox.all_items():
+        if e.get("archived") or not OLD_RECEIPT.search(e["name"]) or "Auto-added" not in [t["name"] for t in e.get("tags") or []]:
+            continue
+        files = [(homebox.download(e["id"], a["id"]), a) for a in e.get("attachments") or []]
+        if not files:
+            continue
+        key = "moved:" + e["id"]
+        with homebox.collection(cid):
+            new = db.kv_get(key) or homebox.create(e["name"], homebox.location_id(category(e["name"])), e.get("quantity") or 1)
+            db.kv_set(key, new)
+            homebox.update(new, {k: e.get(k) for k in ("purchasePrice", "purchaseFrom", "purchaseDate", "notes")
+                                 if k != "purchaseDate" or homebox.has_date(e.get(k))}, tag=homebox.tag_id("Auto-added"))
+            have = len(homebox.get(new).get("attachments") or [])
+            for data, a in files[have:]:
+                homebox.attach(new, data, a["title"], a["mimeType"], a["type"])
+            if len(homebox.get(new).get("attachments") or []) < len(files):
+                raise RuntimeError(f"The receipt for {e['name']} didn't copy, so the original was left alone. Run this again.")
+        homebox.update(e["id"], {"archived": True})
+        moved += 1
+    stale()
+    return moved
 
 
 # ---------- phone alerts and schedule ----------
@@ -451,7 +512,7 @@ def recent():
     out = []
     for r in rows:
         d = json.loads(r["data"])
-        out += [{"id": i["id"], "name": i["name"], "price": i["purchasePrice"], "vendor": d["vendor"], "date": d["date"]}
+        out += [{"id": i["id"], "name": i["name"], "price": i["purchasePrice"], "vendor": d["vendor"], "date": d["date"], "receipt": i.get("receipt", "")}
                 for i in d["items"] if i.get("id")]
     return out
 
@@ -499,7 +560,7 @@ def _save(did, body):
          "currency": old["currency"], "location": str(body.get("location") or ""), "items": []}
     for it, o in zip(body["items"], old["items"]):
         n = {k: str(it.get(k) or "").strip() for k in ("name", "manufacturer", "modelNumber", "serialNumber",
-                                                       "warrantyDetails", "target")} | {"notes": o.get("notes", "")}
+                                                       "warrantyDetails", "target")} | {"notes": o.get("notes", ""), "receipt": o.get("receipt", "")}
         n["quantity"] = max(1, int(float(it.get("quantity") or 1)))
         n["purchasePrice"] = round(max(0.0, float(it.get("purchasePrice") or 0)), 2)
         n["warrantyExpires"] = clean_date(it.get("warrantyExpires"))
@@ -588,16 +649,17 @@ async def read_label(file: UploadFile = File(...)):
 def status():
     try:
         who = homebox.call("GET", "/users/self").json()
+        receipts = config.RECEIPTS_COLLECTION if homebox.collection_id(config.RECEIPTS_COLLECTION) else ""
         hb = {"ok": True, "text": f"Connected as {(who.get('item') or who).get('name', '')}"}
     except RuntimeError as e:
-        hb = {"ok": False, "text": str(e)}
-    return {"homebox": hb, "homebox_url": config.HOMEBOX_PUBLIC_URL, "password": bool(config.APP_PASSWORD),
+        hb, receipts = {"ok": False, "text": str(e)}, ""
+    return {"homebox": hb, "receipts": receipts, "homebox_url": config.HOMEBOX_PUBLIC_URL, "password": bool(config.APP_PASSWORD),
             "claude": bool(config.ANTHROPIC_API_KEY), "model": config.CLAUDE_MODEL,
             "ai_used": int(db.kv_get("ai:" + db.now().date().isoformat(), 0)), "ai_limit": config.MAX_AI_CALLS_PER_DAY,
             "gmail": [u for u, _ in config.GMAIL], "auto": config.AUTO_ADD, "gmail_query": config.GMAIL_QUERY,
             "gmail_minutes": config.GMAIL_CHECK_MINUTES, "min_price": config.EMAIL_MIN_PRICE,
             "alerts": bool(config.HA_WEBHOOK_URL), "warranty_days": config.WARRANTY_DAYS, "alert_hour": config.ALERT_HOUR,
-            "jobs": {n: db.kv_get("job:" + n) for n in ("gmail", "warranty")}}
+            "jobs": {n: db.kv_get("job:" + n) for n in ("gmail", "warranty", "move")}}
 
 
 @app.post("/api/run/{job}")
@@ -605,6 +667,9 @@ def run(job: str):
     if job == "test-alert":
         notify("HomeBox Sidekick", "Test alert. Warranty reminders will look like this.")
         return {"count": 1, "error": ""}
+    if job == "move":
+        work.submit(run_job, "move", move_receipts)
+        return {"count": 0, "error": ""}
     if job not in ("gmail", "warranty"):
         raise HTTPException(404)
     return run_job(job, mail_check if job == "gmail" else warranty_check)

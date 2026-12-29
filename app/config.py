@@ -28,6 +28,9 @@ GMAIL = [(u, p) for u, p in ((_s("GMAIL_USER"), _s("GMAIL_APP_PASSWORD").replace
 AUTO_ADD = _s("AUTO_ADD", "yes").lower() in ("yes", "true", "1", "on")
 GMAIL_QUERY = _s("GMAIL_QUERY", 'newer_than:14d (category:purchases OR subject:(receipt OR invoice OR "order confirmation" OR "your order"))')
 GMAIL_CHECK_MINUTES = max(5, _n("GMAIL_CHECK_MINUTES", 60))
+# Emailed receipts that aren't inventory (groceries, subscriptions...) go to this HomeBox collection when it exists,
+# so they don't count toward the value of your belongings.
+RECEIPTS_COLLECTION = _s("RECEIPTS_COLLECTION", "Receipts")
 EMAIL_MIN_PRICE = _n("EMAIL_MIN_PRICE", 0.0, float)
 HA_WEBHOOK_URL = _s("HA_WEBHOOK_URL")
 WARRANTY_DAYS = sorted({int(x) for x in _s("WARRANTY_DAYS", "30,7,1").split(",") if x.strip().isdigit()})

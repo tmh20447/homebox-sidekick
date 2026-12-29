@@ -51,7 +51,7 @@ def line(name, price, **k):
 
 
 def receipt(*items, **k):
-    return dict(is_purchase=True, total=0, vendor="Best Buy", date="2026-12-20", order_number="A1", currency="USD", items=list(items)) | k
+    return dict(is_purchase=True, total=0, vendor="Best Buy", date="2026-12-20", order_number="A1", currency="USD", category="other", items=list(items)) | k
 
 
 def wait(c, did):
@@ -195,6 +195,48 @@ def test_gmail_matches_hand_entered_purchase(c, box):
     box["me"].append(eml("<20@x>", "Order confirmed", "x")); assert check(c)["count"] == 3 and len(homebox.all_items()) == n + 1
     for name, i in mine.items():
         e = homebox.get(i); assert e["purchasePrice"] == 23.37 and len(e["attachments"]) == (0 if "Red" in name else 1)
+
+
+def test_move_old_receipts(c, box):
+    value = lambda: homebox.call("GET", "/groups/statistics").json()["totalItemPrice"]
+    STUB["reply"] = receipt(line("Taco", 9, keeps=False), vendor="Panda", order_number="P1"); box["me"].append(eml("<40@x>", "Receipt", "x")); check(c)
+    mine = homebox.create("Big purchase"); old = named("Panda purchase")[0]; before = value()
+    assert "no collection" in main.run_job("move", main.move_receipts)["error"]
+    gid = homebox.call("POST", "/groups", json={"name": "Receipts"}).json()["id"]
+    try:
+        r = main.run_job("move", main.move_receipts); assert not r["error"] and r["count"] >= 1, r
+        assert not named("Panda purchase") and named("Big purchase")[0]["id"] == mine and homebox.get(old["id"])["archived"] and value() < before
+        with homebox.collection(gid):
+            rows = [homebox.get(x["id"]) for x in homebox.call("GET", "/entities", params={"pageSize": 100}).json()["items"]]
+            p = [x for x in rows if x["name"] == old["name"]]; assert len(p) == 1
+            p = p[0]; assert (p["purchasePrice"], p["purchaseFrom"], p["purchaseDate"][:10], p["notes"]) == (9, "Panda", old["purchaseDate"][:10], old["notes"]) and (p.get("parent") or p["location"])["name"] == "Other"
+            assert homebox.download(p["id"], p["attachments"][0]["id"]).startswith(b"From: shop@x.com") and p["attachments"][0]["type"] == "receipt"
+        assert main.run_job("move", main.move_receipts) == {"count": 0, "error": ""}
+    finally:
+        with homebox.collection(gid): homebox.call("DELETE", "/groups")
+
+
+def test_receipts_collection(c, box):
+    """Groceries and subscriptions stay out of the main collection once a Receipts collection exists."""
+    value = lambda: homebox.call("GET", "/groups/statistics").json()["totalItemPrice"]
+    gid = homebox.call("POST", "/groups", json={"name": "Receipts"}).json()["id"]
+    try:
+        n, v = len(homebox.all_items()), value()
+        STUB["reply"] = receipt(line("Bread", 4, keeps=False), line("Cast Iron Skillet", 30), category="groceries", vendor="Food Lion", order_number="R1"); box["me"].append(eml("<30@x>", "Receipt", "x")); assert check(c) == {"count": 2, "error": ""}
+        STUB["reply"] = receipt(line("Monthly plan", 11.99, keeps=False), category="subscriptions", vendor="Netflix", order_number="R2"); box["her"].append(eml("<31@x>", "Receipt", "x")); assert check(c) == {"count": 1, "error": ""}
+        assert len(homebox.all_items()) == n + 1 and round(value() - v, 2) == 30 and not named("Food Lion") and not named("Netflix")
+        with homebox.collection(gid):
+            rows = homebox.call("GET", "/entities", params={"pageSize": 100}).json()["items"]; got = [homebox.get(x["id"]) for x in rows if not x["entityType"]["isLocation"]]
+            where = {x["name"].split(" purchase")[0]: (x.get("parent") or x["location"])["name"] for x in got}
+            assert where == {"Food Lion": "Groceries", "Netflix": "Subscriptions"} and round(value(), 2) == 15.99
+            assert all([a["type"] for a in x["attachments"]] == ["receipt"] and [t["name"] for t in x["tags"]] == ["Auto-added"] for x in got)
+        # one that waited for review ends up in the same place, and the location is reused
+        STUB["reply"] = receipt(line("Eggs", 5, keeps=False), category="groceries", vendor="Kroger", order_number="R3"); box["me"].append(eml("<32@x>", "Receipt", "x", dmarc="fail")); check(c)
+        d = next(d for d in c.get("/api/drafts").json() if d["data"].get("vendor") == "Kroger"); c.post(f"/api/drafts/{d['id']}/save", json=d["data"], headers=HD).raise_for_status()
+        with homebox.collection(gid): assert len(homebox.locations()) == len({x["name"] for x in homebox.locations()}) and "Kroger" in str(homebox.call("GET", "/entities", params={"pageSize": 100}).json())
+        assert not named("Kroger")
+    finally:
+        with homebox.collection(gid): homebox.call("DELETE", "/groups")
 
 
 def test_gmail_without_a_price_waits(c, box):

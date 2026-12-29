@@ -20,6 +20,7 @@ def _obj(props):
 S, N = {"type": "string"}, {"type": "number"}
 RECEIPT = _obj({
     "is_purchase": {"type": "boolean"}, "total": N, "vendor": S, "date": S, "order_number": S, "currency": S,
+    "category": {"type": "string", "enum": ["groceries", "subscriptions", "other"]},
     "items": {"type": "array", "items": _obj({
         "name": S, "keeps": {"type": "boolean"}, "manufacturer": S, "model": S, "serial": S, "quantity": N, "unit_price": N,
         "warranty_expires": S, "warranty_details": S})}})
@@ -36,6 +37,8 @@ leave items empty. total is the amount charged for the whole order.
 keeps is true for a lasting physical thing someone would list in a home inventory (tools, electronics, furniture,
 appliances, clothing, collectibles). It is false for food, groceries, fuel, consumables, services, subscriptions,
 tickets, gift cards and downloads.
+category is groceries for food and household supplies from a store or delivery service, subscriptions for anything that
+renews (streaming, software, memberships, phone and internet plans), and other for everything else.
 Give each product a short, recognizable name, expanding store abbreviations when the meaning is clear.
 unit_price is the price of ONE unit after item discounts, before tax.
 is_purchase is true only for proof of a completed order or sale. It is false for ads, cart reminders, refunds,
