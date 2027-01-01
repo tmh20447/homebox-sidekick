@@ -1,7 +1,8 @@
 # Changelog
 
 ## [1.1.1]
-- An order paid with Klarna, Affirm, PayPal, Afterpay or Sezzle no longer shows up twice. The store's own receipt is kept, whichever email arrives first. If the payment email's copy was already added, it is archived, not deleted.
+- An order paid with Klarna, Affirm, PayPal, Afterpay, Sezzle or Link no longer shows up twice. The store's own receipt is kept, whichever email arrives first. If the payment email's copy was already added, it is archived, not deleted.
+- PayPal's shipping notices are no longer read as purchases.
 
 ## [1.1.0]
 - Emailed groceries, subscriptions and other receipts that aren't belongings go to a separate HomeBox collection named `Receipts`, sorted into Groceries, Subscriptions and Other, so they no longer count toward your inventory's value. Without that collection, nothing changes.

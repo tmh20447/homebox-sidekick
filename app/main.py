@@ -159,7 +159,7 @@ def first_time(d, what):
         return bool(c.execute("INSERT OR IGNORE INTO seen_lines VALUES(?)", (f"{who}|{what}",)).rowcount)
 
 
-PAYERS = re.compile(r"^From:.*@(?:[\w-]+\.)*(?:klarna|affirm|paypal|afterpay|sezzle)\.com\b", re.I | re.M)
+PAYERS = re.compile(r"^From:.*@(?:[\w-]+\.)*(?:klarna|affirm|paypal|afterpay|sezzle|link)\.com\b", re.I | re.M)
 
 
 def twin(did, d, payer):
@@ -177,7 +177,7 @@ def twin(did, d, payer):
         a, b = clean_date(o["date"]), clean_date(d["date"])
         if a and b and abs((date.fromisoformat(a) - date.fromisoformat(b)).days) > 4:
             continue
-        if words(o["vendor"]) & words(d["vendor"]):
+        if words(o["vendor"]) & words(d["vendor"]) or o["vendor"] == d["vendor"] != "":  # words() knows only a-z names
             return r
     return None
 

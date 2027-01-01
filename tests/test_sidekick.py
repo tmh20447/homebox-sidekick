@@ -259,6 +259,9 @@ def test_payment_emails_do_not_double_up(c, box):
     # a different amount, day or store is a different purchase, and so is a payment email with no store email
     assert send(store(3)) == 1 and send(pay(3, total=99), KL) == 1 and send(pay(4, day="2026-12-20"), KL) == 1 and send(pay(5, v="Other Shop"), KL) == 1
     assert len(live("Zephyr")) == 6
+    # a store name in another alphabet, paid with Link
+    shop = lambda n: receipt(vendor="章贡区", total=12, order_number=n, category="subscriptions")
+    assert send(shop("L1"), "notifications@link.com") == 1 and send(shop("L2"), "invoice@stripe.com") == 1 and len(live("章贡区")) == 1
     # a store email Gmail can't verify must not archive anything
     assert send(receipt(line("Quill Lamp", 40), vendor="Quill", total=42, order_number="Q1"), "a@paypal.com") == 1
     assert send(receipt(line("Quill Lamp Brass", 41), vendor="Quill", total=42, order_number="Q2"), dmarc="fail") == 1 and len(live("Quill")) == 1

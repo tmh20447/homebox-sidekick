@@ -43,7 +43,7 @@ renews (streaming, software, memberships, phone and internet plans), and other f
 Give each product a short, recognizable name, expanding store abbreviations when the meaning is clear.
 unit_price is the price of ONE unit after item discounts, before tax.
 is_purchase is true only for proof of a completed order or sale. It is false for ads, cart reminders, refunds,
-cancellations (even when the original invoice is attached), and shipping or delivery notices that show no prices."""
+cancellations (even when the original invoice is attached), and shipping or delivery notices that show no prices or come from a payment service."""
 LABEL_PROMPT = f"""Read this photo or document of one household item (rating plate, serial sticker, box, receipt).
 {RULES}"""
 
