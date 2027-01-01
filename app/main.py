@@ -159,6 +159,43 @@ def first_time(d, what):
         return bool(c.execute("INSERT OR IGNORE INTO seen_lines VALUES(?)", (f"{who}|{what}",)).rowcount)
 
 
+PAYERS = re.compile(r"^From:.*@(?:[\w-]+\.)*(?:klarna|affirm|paypal|afterpay|sezzle)\.com\b", re.I | re.M)
+
+
+def twin(did, d, payer):
+    """The draft for the same order from the other side: a payment service's email when this one is the store's, or the
+    reverse. They must agree on the store, the amount charged and the day, and each email pairs up only once."""
+    if d["total"] <= 0:
+        return None
+    with db.conn() as c:
+        rows = c.execute("SELECT * FROM drafts WHERE source='gmail' AND status IN ('done','pending') AND id<>? "
+                         "ORDER BY id DESC LIMIT 300", (did,)).fetchall()
+    for r in rows:
+        o = json.loads(r["data"])
+        if o.get("payer") != (not payer) or o.get("paired") or abs(o["total"] - d["total"]) > 0.01:
+            continue
+        a, b = clean_date(o["date"]), clean_date(d["date"])
+        if a and b and abs((date.fromisoformat(a) - date.fromisoformat(b)).days) > 4:
+            continue
+        if words(o["vendor"]) & words(d["vendor"]):
+            return r
+    return None
+
+
+def set_aside(r):
+    """The store's receipt is saved, so the copy a payment service's email made is archived. Nothing is deleted."""
+    o = json.loads(r["data"])
+    if r["status"] == "pending":
+        drop_file(r)
+        set_draft(r["id"], status="skipped")
+        return
+    for it in o["items"]:
+        if it.get("id") and not it["target"]:  # an entry it created, not one typed in by hand
+            with homebox.collection(homebox.collection_id(config.RECEIPTS_COLLECTION) if it.get("receipt") else ""):
+                homebox.update(it["id"], {"archived": True})
+    set_draft(r["id"], data=json.dumps(o | {"paired": True}))
+
+
 def read_draft(did, genuine=False):
     """Claude reads the file. Uploads, and emails that shouldn't be trusted blindly, wait for review.
     Returns 'added', 'review', 'skipped' or 'error'."""
@@ -168,6 +205,8 @@ def read_draft(did, genuine=False):
         from_mail = r["source"] == "gmail"
         usd = d["currency"].strip().upper() in ("", "USD", "$", "US$")
         auto = from_mail and config.AUTO_ADD and genuine and usd
+        around = db.kv_get(f"mail:{did}", "") or (file_of(r).decode("utf-8", "replace") if r["mime"] == "text/plain" else "")
+        payer = from_mail and bool(PAYERS.search(around.split("\n\n")[0]))
         if from_mail and not d["is_purchase"]:
             drop_file(r)
             set_draft(did, status="skipped")
@@ -204,12 +243,24 @@ def read_draft(did, genuine=False):
             drop_file(r)
             set_draft(did, status="skipped")
             return "skipped"
+        other = twin(did, d, payer) if from_mail else None
+        if other and payer:  # the store's own receipt is already saved
+            set_draft(other["id"], data=json.dumps(json.loads(other["data"]) | {"paired": True}))
+            drop_file(r)
+            set_draft(did, status="skipped")
+            return "skipped"
         data = {"vendor": d["vendor"], "date": clean_date(d["date"]), "order": d["order_number"],
                 "currency": d["currency"], "location": "", "items": out}
+        if from_mail:
+            data |= {"total": d["total"], "payer": payer}
         auto = auto and all(i["purchasePrice"] > 0 for i in out)
         set_draft(did, status="saving" if auto else "pending", error="", data=json.dumps(data))
         if auto:
             save_draft(did, data, auto=True)
+            if other:
+                set_aside(other)
+                data["paired"] = True
+                set_draft(did, data=json.dumps(data))
             set_draft(did, status="done")
             drop_file(r)
             stale()

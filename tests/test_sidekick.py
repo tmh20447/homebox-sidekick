@@ -126,10 +126,10 @@ def test_ai_errors_and_limit(c, monkeypatch):
     assert c.post("/api/receipts", files={"file": ("x.exe", b"MZ123", "image/png")}, headers=HD).status_code == 400
 
 
-def eml(mid, subj, body, pdf=False, dmarc="pass"):
+def eml(mid, subj, body, pdf=False, dmarc="pass", sender="shop@x.com"):
     from email.message import EmailMessage
     m = EmailMessage(); m["Authentication-Results"] = f"mx.google.com; dkim=pass; dmarc={dmarc} header.from=x.com"
-    m["From"] = "shop@x.com"; m["Subject"] = subj; m["Message-ID"] = mid; m["Date"] = "Mon, 28 Dec 2026 10:00:00 -0500"
+    m["From"] = sender; m["Subject"] = subj; m["Message-ID"] = mid; m["Date"] = "Mon, 28 Dec 2026 10:00:00 -0500"
     m.set_content("View in browser"); m.add_alternative(f"<style>x{{}}</style><p>{body}</p><script>bad()</script>", subtype="html")
     if pdf: m.add_attachment(b"%PDF-1.4 x", maintype="application", subtype="pdf", filename="inv.pdf")
     return m.as_bytes()
@@ -237,6 +237,31 @@ def test_receipts_collection(c, box):
         assert not named("Kroger")
     finally:
         with homebox.collection(gid): homebox.call("DELETE", "/groups")
+
+
+def test_payment_emails_do_not_double_up(c, box):
+    """One order, two emails: the store's and the payment service's, with different names, prices and order numbers."""
+    k = iter(range(70, 99))
+    def send(reply, sender="shop@x.com", **kw):
+        STUB["reply"] = reply; box["me"].append(eml(f"<{next(k)}@x>", "o", "x", sender=sender, **kw)); r = check(c); assert not r["error"]; return r["count"]
+    live = lambda t: [x for x in homebox.all_items() if t in x["name"] and not x["archived"]]
+    KL = "Klarna <noreply-us@klarna.com>"
+    store = lambda n, **kw: receipt(line("Zephyr E1 Purifier (X2D)", 189), vendor="Zephyr Lab", total=177.5, order_number=f"S{n}", date="2026-12-31", **kw)
+    pay = lambda n, total=177.5, day="2026-12-31", v="Zephyr Lab USA": receipt(line("Zephyr E1 Purifier", 165.88), vendor=v, total=total, order_number=f"K{n}", date=day)
+    # payment email first: added, then replaced by the store's
+    assert send(pay(1), KL) == 1 and [x["purchasePrice"] for x in live("Zephyr")] == [165.88]
+    first = live("Zephyr")[0]["id"]
+    assert send(store(1)) == 1 and [x["purchasePrice"] for x in live("Zephyr")] == [189]
+    old = homebox.get(first); assert old["archived"] and old["attachments"]  # set aside, not deleted
+    assert send(pay(1), KL) == 0  # the next installment email
+    # store first: the payment email is skipped; a second identical order still counts
+    assert send(store(2)) == 1 and send(pay(2), KL) == 0 and len(live("Zephyr")) == 2
+    # a different amount, day or store is a different purchase, and so is a payment email with no store email
+    assert send(store(3)) == 1 and send(pay(3, total=99), KL) == 1 and send(pay(4, day="2026-12-20"), KL) == 1 and send(pay(5, v="Other Shop"), KL) == 1
+    assert len(live("Zephyr")) == 6
+    # a store email Gmail can't verify must not archive anything
+    assert send(receipt(line("Quill Lamp", 40), vendor="Quill", total=42, order_number="Q1"), "a@paypal.com") == 1
+    assert send(receipt(line("Quill Lamp Brass", 41), vendor="Quill", total=42, order_number="Q2"), dmarc="fail") == 1 and len(live("Quill")) == 1
 
 
 def test_gmail_without_a_price_waits(c, box):

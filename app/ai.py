@@ -33,7 +33,8 @@ Give a warranty only when it is stated; work out warranty_expires only from a st
 RECEIPT_PROMPT = f"""Read this receipt, invoice or order email for a home inventory.
 {RULES}
 List everything that was bought, but not shipping, tax, tips or advertised suggestions. If the products aren't named,
-leave items empty. total is the amount charged for the whole order.
+leave items empty. total is the amount charged for the whole order, even when it is paid in installments.
+vendor is the store that sold it, not the payment service (Klarna, Affirm, PayPal).
 keeps is true for a lasting physical thing someone would list in a home inventory (tools, electronics, furniture,
 appliances, clothing, collectibles). It is false for food, groceries, fuel, consumables, services, subscriptions,
 tickets, gift cards and downloads.

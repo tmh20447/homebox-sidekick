@@ -3,7 +3,7 @@
 An add-on for [HomeBox](https://github.com/sysadminsmedia/homebox). HomeBox itself is not modified, and nothing in it is ever deleted.
 
 - **Receipts:** take a photo or upload a PDF. Claude fills in store, date, price, model and warranty. You approve before it saves.
-- **Gmail:** watches up to two mailboxes, read-only. Purchases are added automatically with the receipt attached and the tag `Auto-added`. Lasting things get their own item; groceries, services and other purchases become one entry per receipt, kept in a separate HomeBox collection named `Receipts` if you create one, so they don't count toward your inventory's value. Emails whose sender Gmail could not verify, purchases with no price, and prices not in dollars, wait for review. Set `AUTO_ADD` to `no` to review everything.
+- **Gmail:** watches up to two mailboxes, read-only. Purchases are added automatically with the receipt attached and the tag `Auto-added`. Lasting things get their own item; groceries, services and other purchases become one entry per receipt, kept in a separate HomeBox collection named `Receipts` if you create one, so they don't count toward your inventory's value. When a store and a payment service (Klarna, Affirm, PayPal, Afterpay, Sezzle) both email about one order, only the store's receipt is kept. Emails whose sender Gmail could not verify, purchases with no price, and prices not in dollars, wait for review. Set `AUTO_ADD` to `no` to review everything.
 - **Missing info:** lists items with no price, photo, receipt or manual, and lets you fix them from your phone.
 - **Warranty alerts:** sent through a Home Assistant webhook.
 
